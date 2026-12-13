@@ -1661,34 +1661,7 @@ const navObserver = new IntersectionObserver(entries => {
 }, { threshold: 0.45 });
 document.querySelectorAll('section[id]').forEach(s => navObserver.observe(s));
 
-// ── Visitor counter ───────────────────────────────────────────────
-(async function () {
-  const el = document.getElementById('visitorCount');
-  if (!el) return;
-
-  function renderDigits(n) {
-    const str = String(Math.max(0, n)).padStart(4, '0');
-    el.innerHTML = str.split('').map(d => `<span class="digit-box">${d}</span>`).join('');
-  }
-
-  const COUNTED_KEY = 'mn_counted';
-  const CACHE_KEY   = 'mn_count_cache';
-  const cached = parseInt(localStorage.getItem(CACHE_KEY), 10);
-  if (cached) renderDigits(cached);
-
-  try {
-    const base    = 'https://api.counterapi.dev/v1/mannaomics/pageviews/';
-    const already = localStorage.getItem(COUNTED_KEY);
-    const res     = await fetch(already ? base : `${base}up`);
-    if (!res.ok) throw new Error();
-    const data = await res.json();
-    if (data.count) {
-      renderDigits(data.count);
-      localStorage.setItem(CACHE_KEY, data.count);
-    }
-    if (!already) localStorage.setItem(COUNTED_KEY, '1');
-  } catch { /* keep showing cached or — */ }
-})();
+// ── Visitor counter: see the Firestore module at the end of this file ──
 
 /* ===== DROPDOWN MOBILE TOGGLE ===== */
 document.querySelector('.nav-dropdown > a').addEventListener('click', function(e) {
@@ -1802,6 +1775,19 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_D
 }).addTo(map);
 
 // ── Render real visitor dots from Firestore ──
+let visitorTotal = 0;
+const countEl    = document.getElementById('visitorCount');
+const COUNT_CACHE = 'mn_count_cache';
+
+function renderCount(n) {
+  if (!countEl) return;
+  countEl.innerHTML = String(Math.max(0, n)).padStart(4, '0')
+    .split('').map(d => `<span class="digit-box">${d}</span>`).join('');
+}
+
+const cachedCount = parseInt(localStorage.getItem(COUNT_CACHE), 10);
+if (cachedCount) renderCount(cachedCount);
+
 function renderDot(lat, lng) {
   L.circleMarker([lat, lng], {
     radius: 4,
@@ -1819,6 +1805,9 @@ try {
     const { lat, lng } = doc.data();
     if (lat && lng) renderDot(lat, lng);
   });
+  visitorTotal = snap.size;
+  renderCount(visitorTotal);
+  localStorage.setItem(COUNT_CACHE, visitorTotal);
   map.invalidateSize();
 } catch(e) { console.error('[map] Firestore read failed:', e); }
 
@@ -1835,6 +1824,9 @@ if (!localStorage.getItem('mn_map_logged')) {
         ts:      serverTimestamp()
       });
       renderDot(data.latitude, data.longitude);
+      visitorTotal += 1;
+      renderCount(visitorTotal);
+      localStorage.setItem(COUNT_CACHE, visitorTotal);
       localStorage.setItem('mn_map_logged', '1');
     } else { console.warn('[map] ipapi.co returned no coords:', data); }
   } catch(e) { console.error('[map] visitor log failed:', e); }
